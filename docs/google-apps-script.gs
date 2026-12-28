@@ -109,7 +109,15 @@ function handleAction(action, payload) {
       }
       var nameChanged = false;
       if (typeof payload.guestName === 'string') {
-        guest.guestName = payload.guestName.trim().slice(0, 60);
+        var trimmedName = payload.guestName.trim().slice(0, 60);
+        if (trimmedName.length < 2) {
+          return jsonResponse({
+            ok: false,
+            error: 'Please enter your name (at least 2 characters).',
+            status: 400,
+          });
+        }
+        guest.guestName = trimmedName;
         nameChanged = true;
         var displayName =
           guest.guestName || 'Guest #' + pad2(guest.rollNumber);
@@ -168,6 +176,14 @@ function handleAction(action, payload) {
             });
           }
         }
+      }
+
+      if (!guest.guestName || String(guest.guestName).trim().length < 2) {
+        return jsonResponse({
+          ok: false,
+          error: 'Please enter your name before capturing photos.',
+          status: 400,
+        });
       }
 
       if (guest.shotCount >= guest.maxShots) {

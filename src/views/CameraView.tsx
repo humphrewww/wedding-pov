@@ -95,6 +95,7 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
   const [showRollSheet, setShowRollSheet] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSavedFlash, setProfileSavedFlash] = useState(false);
 
@@ -111,6 +112,7 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
   const totalExposed = Math.min(maxShots, uploadedCount + pendingCount);
   const remainingShots = Math.max(0, maxShots - totalExposed);
   const rollExhausted = Boolean(guest && (guest.completed || remainingShots === 0));
+  const needsName = Boolean(!loadingInit && guest && guest.guestName.trim().length < 2);
 
   const todayStampPreview = useMemo(() => {
     const now = new Date();
@@ -318,7 +320,7 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
   );
 
   useEffect(() => {
-    if (loadingInit || rollExhausted) {
+    if (loadingInit || rollExhausted || needsName) {
       stopCameraStream();
       return;
     }
@@ -326,7 +328,7 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
     return () => {
       stopCameraStream();
     };
-  }, [facingMode, loadingInit, rollExhausted, startLiveCamera, stopCameraStream]);
+  }, [facingMode, loadingInit, rollExhausted, needsName, startLiveCamera, stopCameraStream]);
 
   // Apply hardware torch when toggled on rear lens
   useEffect(() => {
@@ -445,10 +447,16 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
   const handleSaveGuestProfile = async (e: React.FormEvent, finishEarly = false) => {
     e.preventDefault();
     if (!guest) return;
+    const trimmedName = nameInput.trim();
+    if (trimmedName.length < 2) {
+      setNameError('Please enter your name (at least 2 characters) to continue.');
+      return;
+    }
+    setNameError(null);
     setSavingProfile(true);
     try {
       const res = await updateGuestRoll(guest.guestId, {
-        guestName: nameInput,
+        guestName: trimmedName,
         guestNote: noteInput,
         completed: finishEarly ? true : undefined,
       });
@@ -460,11 +468,15 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
       showToast(
         finishEarly
           ? 'Roll sealed & saved to Wedding Drive!'
-          : 'Film roll signed — thank you!'
+          : needsName
+            ? `Welcome, ${trimmedName}! Your ${maxShots}-shot roll is ready.`
+            : 'Film roll updated — thank you!'
       );
       window.setTimeout(() => setProfileSavedFlash(false), 2600);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not save details');
+      const msg = err instanceof Error ? err.message : 'Could not save details';
+      setNameError(msg);
+      showToast(msg);
     } finally {
       setSavingProfile(false);
     }
@@ -510,8 +522,10 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             className="guest-pill"
-            onClick={() => setShowSignSheet(true)}
-            title="Sign your film roll"
+            onClick={() => {
+              if (!needsName) setShowSignSheet(true);
+            }}
+            title={needsName ? 'Enter your name below to start' : 'Edit your name & wedding note'}
           >
             <span className="guest-pill-dot" />
             <span>{guestDisplay}</span>
@@ -557,7 +571,7 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
           </div>
         )}
 
-        {/* Main Content: Either Active Disposable Camera OR Roll Complete Screen */}
+        {/* Main Content: Loading -> Required Guest Name Gate -> Roll Complete -> Disposable Camera */}
         {loadingInit ? (
           <div className="viewfinder-stage">
             <div className="viewfinder-fallback">
@@ -567,6 +581,72 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
               <h2 className="fallback-title">Loading 10-Shot Film Roll…</h2>
               <p className="fallback-copy">Preparing your disposable camera for {coupleNames}</p>
             </div>
+          </div>
+        ) : needsName ? (
+          <div className="checkin-stage">
+            <form
+              className="checkin-card"
+              onSubmit={(e) => void handleSaveGuestProfile(e, false)}
+            >
+              <div className="checkin-icon">
+                <Camera size={28} />
+              </div>
+              <div className="checkin-kicker">
+                Disposable Wedding Camera · Roll #{String(guest?.rollNumber ?? 1).padStart(2, '0')}
+              </div>
+              <h1>{coupleNames}</h1>
+              <p className="checkin-copy">
+                {eventState?.config.eventSubtitle || 'Capture our wedding through your eyes'}. Enter
+                your name first so we know whose POV these {maxShots} film shots belong to!
+              </p>
+
+              <label htmlFor="guest-checkin-name" className="checkin-label">
+                Your Name <span style={{ color: 'var(--amber)' }}>*</span>
+              </label>
+              <input
+                id="guest-checkin-name"
+                type="text"
+                className="dark-input"
+                style={{ fontSize: 16, padding: '13px 14px', marginBottom: 8 }}
+                placeholder="e.g., Maria Santos, Uncle Marco"
+                autoComplete="name"
+                value={nameInput}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  if (nameError) setNameError(null);
+                }}
+                maxLength={60}
+                minLength={2}
+                required
+                autoFocus
+              />
+
+              {nameError && (
+                <div className="checkin-error" role="alert">
+                  {nameError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="gold-btn"
+                style={{ width: '100%', marginTop: 8 }}
+                disabled={savingProfile || nameInput.trim().length < 2}
+              >
+                <Camera size={17} />
+                {savingProfile
+                  ? 'Preparing Your Film Roll…'
+                  : `Open Camera (${maxShots} Shots)`}
+              </button>
+
+              <div className="checkin-pills">
+                <span>{maxShots} Film Frames</span>
+                <span>•</span>
+                <span>Auto-Uploads to Drive</span>
+                <span>•</span>
+                <span>No App Needed</span>
+              </div>
+            </form>
           </div>
         ) : rollExhausted ? (
           <div className="complete-stage">
@@ -610,10 +690,15 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
               <input
                 type="text"
                 className="dark-input"
-                placeholder="Your name (e.g., Aunt Maria, Sam & Jess)"
+                placeholder="Your name (required)"
                 value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  if (nameError) setNameError(null);
+                }}
                 maxLength={60}
+                minLength={2}
+                required
               />
               <textarea
                 rows={2}
@@ -1015,12 +1100,22 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
               <input
                 type="text"
                 className="dark-input"
-                placeholder="Your name (e.g., Uncle Marco)"
+                placeholder="Your name (required)"
                 value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  if (nameError) setNameError(null);
+                }}
                 maxLength={60}
+                minLength={2}
+                required
                 autoFocus
               />
+              {nameError && (
+                <div className="checkin-error" role="alert">
+                  {nameError}
+                </div>
+              )}
               <textarea
                 rows={3}
                 className="dark-textarea"

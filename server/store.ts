@@ -429,6 +429,14 @@ class WeddingStore {
       }
     }
 
+    if (!guest.guestName || guest.guestName.trim().length < 2) {
+      const err = new Error(
+        "Please enter your name before capturing photos.",
+      );
+      (err as Error & { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+
     if (guest.shotCount >= guest.maxShots) {
       const err = new Error(
         `Film roll full (${guest.maxShots}/${guest.maxShots} shots used).`,

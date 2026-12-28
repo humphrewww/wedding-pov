@@ -186,13 +186,23 @@ app.patch('/api/guests/:guestId', async (req, res) => {
       return;
     }
 
+    let cleanedName: string | undefined;
+    if (typeof req.body?.guestName === 'string') {
+      const trimmed = req.body.guestName.trim();
+      if (trimmed.length < 2) {
+        res.status(400).json({ error: 'Please enter your name (at least 2 characters).' });
+        return;
+      }
+      cleanedName = trimmed;
+    }
+
     const updated = await store.updateGuest(guestId, {
-      guestName: typeof req.body?.guestName === 'string' ? req.body.guestName : undefined,
+      guestName: cleanedName,
       guestNote: typeof req.body?.guestNote === 'string' ? req.body.guestNote : undefined,
       completed: typeof req.body?.completed === 'boolean' ? req.body.completed : undefined,
     });
 
-    if (updated && req.body?.guestName && updated.driveSubfolderId) {
+    if (updated && cleanedName && updated.driveSubfolderId) {
       void renameGuestDriveSubfolder(updated);
     }
 
