@@ -3,5 +3,8 @@ dist/
 dist-server/
 data/
 .env
+.env.production
+.firebaserc
+.firebase/
 *.log
 .DS_Store

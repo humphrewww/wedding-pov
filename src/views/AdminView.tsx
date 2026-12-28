@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   Camera,
   Check,
@@ -30,12 +31,13 @@ import {
   getAdminOverview,
   getExportZipUrl,
   getGoogleOAuthUrl,
-  getQrUrl,
+  isServerlessMode,
   resetGuestRollAdmin,
   triggerDriveSync,
   updateAdminConfig,
   type AdminOverviewResponse,
 } from '../lib/api';
+import { PhotoImg } from '../components/PhotoImg';
 import {
   clearStoredAdminToken,
   getStoredAdminToken,
@@ -65,9 +67,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
   const [saving, setSaving] = useState(false);
   const [syncingDrive, setSyncingDrive] = useState(false);
 
-  // QR Studio Base URL
+  // QR Studio Base URL + Client-Side QR Data (works identically on Firebase Hosting & Local Server!)
   const [qrBaseUrl, setQrBaseUrl] = useState('');
+  const [qrSvgDataUrl, setQrSvgDataUrl] = useState('');
+  const [qrPngDataUrl, setQrPngDataUrl] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const serverless = isServerlessMode();
 
   // Couple Gallery Filter
   const [selectedGuestFilter, setSelectedGuestFilter] = useState<string>('all');
@@ -273,6 +279,68 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
 
   const cleanQrBase = qrBaseUrl.trim().replace(/\/+$/, '');
   const cameraScanUrl = `${cleanQrBase || window.location.origin}/c?src=qr`;
+
+  // Generate crisp SVG + 1024px PNG QR codes client-side (zero server dependency!)
+  useEffect(() => {
+    let active = true;
+    async function renderQr() {
+      try {
+        const [svg, png] = await Promise.all([
+          QRCode.toString(cameraScanUrl, {
+            type: 'svg',
+            margin: 2,
+            errorCorrectionLevel: 'M',
+            color: { dark: '#1F1B18', light: '#FAF6F0' },
+          }),
+          QRCode.toDataURL(cameraScanUrl, {
+            width: 1024,
+            margin: 2,
+            errorCorrectionLevel: 'M',
+            color: { dark: '#1F1B18', light: '#FAF6F0' },
+          }),
+        ]);
+        if (!active) return;
+        setQrSvgDataUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+        setQrPngDataUrl(png);
+      } catch {
+        // ignore invalid transient URL
+      }
+    }
+    void renderQr();
+    return () => {
+      active = false;
+    };
+  }, [cameraScanUrl]);
+
+  const downloadGuestbookTxt = () => {
+    if (!overview) return;
+    const lines = [
+      `${overview.config.coupleNames} — Wedding POV Guestbook`,
+      `Event Date: ${overview.config.eventDate}`,
+      `Total Photos: ${overview.photos.length} across ${overview.guests.filter((g) => g.shotCount > 0).length} guests`,
+      '====================================================================',
+      '',
+    ];
+    for (const g of overview.guests
+      .filter((r) => r.shotCount > 0)
+      .sort((a, b) => a.rollNumber - b.rollNumber)) {
+      const name = g.guestName || `Guest #${String(g.rollNumber).padStart(2, '0')}`;
+      lines.push(
+        `Roll #${String(g.rollNumber).padStart(2, '0')} — ${name} (${g.shotCount}/${g.maxShots} shots)`
+      );
+      if (g.guestNote) lines.push(`  Note: "${g.guestNote}"`);
+      lines.push('');
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Wedding-Guestbook.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const copyScanUrl = async () => {
     try {
@@ -865,7 +933,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                       </button>
 
                       <a
-                        href={getQrUrl('png', cleanQrBase)}
+                        href={qrPngDataUrl || '#'}
                         download="wedding-pov-camera-qr.png"
                         className="btn-secondary"
                       >
@@ -874,7 +942,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                       </a>
 
                       <a
-                        href={getQrUrl('svg', cleanQrBase)}
+                        href={qrSvgDataUrl || '#'}
                         download="wedding-pov-camera-qr.svg"
                         className="btn-secondary"
                       >
@@ -903,10 +971,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                       </p>
 
                       <div className="table-card-qr">
-                        <img
-                          src={getQrUrl('svg', cleanQrBase)}
-                          alt="Scan to open 10-shot wedding camera"
-                        />
+                        {qrSvgDataUrl && (
+                          <img
+                            src={qrSvgDataUrl}
+                            alt="Scan to open 10-shot wedding camera"
+                          />
+                        )}
                       </div>
 
                       <div
@@ -999,21 +1069,70 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                           Open Google Drive Folder
                         </a>
                       )}
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={() => void handleDriveSync()}
-                        disabled={syncingDrive || !overview.drive.configured}
-                      >
-                        <UploadCloud size={15} />
-                        {syncingDrive ? 'Syncing…' : 'Sync Pending to Google Drive'}
-                      </button>
-                      <a href={getExportZipUrl(token)} className="btn-secondary">
-                        <FolderArchive size={15} />
-                        Download All (.ZIP)
-                      </a>
+                      {!serverless && (
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => void handleDriveSync()}
+                          disabled={syncingDrive || !overview.drive.configured}
+                        >
+                          <UploadCloud size={15} />
+                          {syncingDrive ? 'Syncing…' : 'Sync Pending to Google Drive'}
+                        </button>
+                      )}
+                      {serverless ? (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={downloadGuestbookTxt}
+                        >
+                          <Download size={15} />
+                          Download Guestbook (.TXT)
+                        </button>
+                      ) : (
+                        <a href={getExportZipUrl(token)} className="btn-secondary">
+                          <FolderArchive size={15} />
+                          Download All (.ZIP)
+                        </a>
+                      )}
                     </div>
                   </div>
+
+                  {serverless ? (
+                    <div
+                      style={{
+                        padding: 16,
+                        borderRadius: 14,
+                        background: '#edf7f1',
+                        border: '1px solid #b7dfc6',
+                        fontSize: 13.5,
+                        lineHeight: 1.55,
+                        color: '#1b4d32',
+                      }}
+                    >
+                      <strong>Firebase Hosting + Google Drive Serverless Mode Active!</strong>
+                      <br />
+                      Every guest shot uploads directly into your Google Drive folder (organized by
+                      guest roll). To also access all photos <strong>locally on your computer</strong>
+                      :
+                      <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+                        <li>
+                          Install <strong>Google Drive for Desktop</strong> so the folder syncs
+                          automatically to your PC, OR
+                        </li>
+                        <li>
+                          Right-click the folder in Google Drive → <strong>Download</strong> (ZIP),
+                          OR
+                        </li>
+                        <li>
+                          Run <code>npm run pull:drive</code> in your project folder to pull every
+                          guest roll &amp; <code>Wedding-Guestbook.txt</code> directly into{' '}
+                          <code>data/uploads/</code>.
+                        </li>
+                      </ul>
+                    </div>
+                  ) : (
+                    <>
 
                   {/* Option 1: Zero-GCP Google Apps Script Bridge */}
                   <form onSubmit={handleSaveConfig} style={{ marginBottom: 22 }}>
@@ -1134,6 +1253,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                       )}
                     </div>
                   </div>
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -1186,10 +1307,24 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                           ))}
                       </select>
 
-                      <a href={getExportZipUrl(token)} className="btn-primary">
-                        <FolderArchive size={15} />
-                        Export All (.ZIP)
-                      </a>
+                      {serverless ? (
+                        overview.drive.folderUrl ? (
+                          <a
+                            href={overview.drive.folderUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-primary"
+                          >
+                            <ExternalLink size={15} />
+                            Open Google Drive Folder
+                          </a>
+                        ) : null
+                      ) : (
+                        <a href={getExportZipUrl(token)} className="btn-primary">
+                          <FolderArchive size={15} />
+                          Export All (.ZIP)
+                        </a>
+                      )}
                     </div>
                   </div>
 
@@ -1286,10 +1421,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                       {filteredPhotos.map((photo) => (
                         <div key={photo.id} className="photo-card" style={{ cursor: 'default' }}>
                           <div className="photo-frame">
-                            <img
-                              src={photo.url}
+                            <PhotoImg
+                              photo={photo}
                               alt={`${photo.guestName} #${photo.shotNumber}`}
-                              loading="lazy"
+                              adminToken={token}
+                              preferPrivateFetch={!overview.config.revealUnlocked}
                             />
                           </div>
                           <div className="photo-meta">

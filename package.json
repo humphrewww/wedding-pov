@@ -12,7 +12,9 @@
     "build:client": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "start": "node dist-server/server/index.js"
+    "start": "node dist-server/server/index.js",
+    "deploy:firebase": "npm run build:client && firebase deploy --only hosting",
+    "pull:drive": "node scripts/pull-from-drive.mjs"
   },
   "dependencies": {
     "archiver": "^7.0.1",

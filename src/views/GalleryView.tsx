@@ -13,8 +13,9 @@ import {
   X,
 } from 'lucide-react';
 import type { GalleryResponse, GuestRoll, PhotoRecord } from '../../shared/types';
-import { getGallery, initGuestRoll } from '../lib/api';
+import { fetchPhotoDataUrl, getGallery, initGuestRoll, isServerlessMode } from '../lib/api';
 import { getStoredGuestId } from '../lib/offlineQueue';
+import { PhotoImg } from '../components/PhotoImg';
 
 interface GalleryViewProps {
   onNavigate: (path: string) => void;
@@ -73,6 +74,24 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onNavigate }) => {
   const openLightbox = (list: PhotoRecord[], idx: number) => {
     setLightboxList(list);
     setLightboxIndex(idx);
+  };
+
+  const handleDownloadPhoto = async (photo: PhotoRecord) => {
+    try {
+      const href = isServerlessMode()
+        ? await fetchPhotoDataUrl(photo.id, { guestId: myGuest?.guestId })
+        : photo.url;
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = photo.filename || 'wedding-pov.jpg';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      if (photo.driveWebViewLink) {
+        window.open(photo.driveWebViewLink, '_blank', 'noopener,noreferrer');
+      }
+    }
   };
 
   const activePhoto = lightboxIndex !== null ? lightboxList[lightboxIndex] : null;
@@ -276,7 +295,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onNavigate }) => {
                     onClick={() => openLightbox(data.photos, idx)}
                   >
                     <div className="photo-frame">
-                      <img src={photo.url} alt={`${photo.guestName} shot ${photo.shotNumber}`} loading="lazy" />
+                      <PhotoImg
+                        photo={photo}
+                        alt={`${photo.guestName} shot ${photo.shotNumber}`}
+                        guestId={myGuest?.guestId}
+                      />
                     </div>
                     <div className="photo-meta">
                       <span className="photo-guest">{photo.guestName}</span>
@@ -313,10 +336,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onNavigate }) => {
                           onClick={() => openLightbox(roll.photos, idx)}
                         >
                           <div className="photo-frame">
-                            <img
-                              src={photo.url}
+                            <PhotoImg
+                              photo={photo}
                               alt={`${photo.guestName} #${photo.shotNumber}`}
-                              loading="lazy"
+                              guestId={myGuest?.guestId}
                             />
                           </div>
                           <div className="photo-meta" style={{ marginTop: 7 }}>
@@ -345,15 +368,15 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onNavigate }) => {
             style={{ position: 'absolute', top: 18, right: 18, display: 'flex', gap: 10 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <a
-              href={activePhoto.url}
-              download={activePhoto.filename}
+            <button
+              type="button"
               className="icon-chip"
               title="Download photo"
+              onClick={() => void handleDownloadPhoto(activePhoto)}
             >
               <Download size={16} />
               <span>Save</span>
-            </a>
+            </button>
             <button
               type="button"
               className="icon-chip"
@@ -365,7 +388,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ onNavigate }) => {
           </div>
 
           <div className="lightbox-img-wrap" onClick={(e) => e.stopPropagation()}>
-            <img src={activePhoto.url} alt={`${activePhoto.guestName} POV`} />
+            <PhotoImg
+              photo={activePhoto}
+              alt={`${activePhoto.guestName} POV`}
+              guestId={myGuest?.guestId}
+              loading="eager"
+            />
           </div>
 
           <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>

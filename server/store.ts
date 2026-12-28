@@ -26,7 +26,9 @@ export interface DatabaseState {
   photos: StoredPhoto[];
 }
 
-export const DATA_DIR = path.resolve(process.cwd(), "data");
+export const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(process.cwd(), "data");
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 const DB_PATH = path.join(DATA_DIR, "wedding-db.json");
 

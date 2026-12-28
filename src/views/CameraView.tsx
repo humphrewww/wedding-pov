@@ -47,6 +47,7 @@ import {
   processCapturedFile,
   triggerHaptic,
 } from '../lib/filmProcessor';
+import { PhotoImg } from '../components/PhotoImg';
 
 interface CameraViewProps {
   onNavigate: (path: string) => void;
@@ -659,8 +660,8 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
                       key={frameNum}
                       className={`filmstrip-cell ${photo && !canPreview ? 'darkroom-locked' : ''}`}
                     >
-                      {photo && canPreview && photo.url ? (
-                        <img src={photo.url} alt={`Shot ${frameNum}`} />
+                      {photo && canPreview && (photo.url || photo.driveFileId) ? (
+                        <PhotoImg photo={photo} alt={`Shot ${frameNum}`} guestId={guest?.guestId} />
                       ) : photo ? (
                         <>
                           <Lock size={14} color="#f29f58" />
@@ -1112,8 +1113,8 @@ export const CameraView: React.FC<CameraViewProps> = ({ onNavigate }) => {
                     key={frameNum}
                     className={`filmstrip-cell ${photo && !canPreview ? 'darkroom-locked' : ''}`}
                   >
-                    {photo && canPreview && photo.url ? (
-                      <img src={photo.url} alt={`Frame ${frameNum}`} />
+                    {photo && canPreview && (photo.url || photo.driveFileId) ? (
+                      <PhotoImg photo={photo} alt={`Frame ${frameNum}`} guestId={guest?.guestId} />
                     ) : photo ? (
                       <>
                         <Lock size={13} color="#f29f58" />
